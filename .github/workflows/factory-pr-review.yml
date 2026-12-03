@@ -1,0 +1,31 @@
+# Asks agentage/factory to review this PR at once (code-green/pr-review). The crons of the factory are the fallback.
+name: factory-pr-review
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+
+permissions: {}
+
+jobs:
+  dispatch:
+    name: Ask the factory for a review
+    # The factory skips a draft PR; ready_for_review starts it later.
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      # A fine-grained token that only starts workflows in agentage/factory. Dependabot and fork PRs get no secrets.
+      GH_TOKEN: ${{ secrets.FACTORY_DISPATCH_TOKEN }}
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Dispatch the review
+        if: env.GH_TOKEN != ''
+        # --ref skips the default-branch lookup (GraphQL), which times out now and then; one more try after a pause.
+        run: |
+          for try in 1 2 3; do
+            gh workflow run code-green--pr-review.yml -R agentage/factory --ref master -f repo="$REPO" -f pr="$PR" && exit 0
+            sleep 10
+          done
+          exit 1
